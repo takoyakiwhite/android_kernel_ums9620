@@ -2074,6 +2074,26 @@ int hrtimers_prepare_cpu(unsigned int cpu)
 	}
 
 	cpu_base->cpu = cpu;
+	/*
+	 * Clear out any left over state from a CPU down operation.  This reset
+	 * used to live only in hrtimers_cpu_starting(), which is called once
+	 * from hrtimers_init() and never on CPU hotplug.  A CPU coming back
+	 * online (CPU hotplug, and every secondary CPU across a deep-suspend
+	 * resume) therefore kept hres_active set from before it went down while
+	 * its tick device was re-created in periodic mode.  hrtimer_run_queues()
+	 * bails out when hres_active is set, so no hrtimer on that CPU was ever
+	 * processed again - including sprd_wdf's pinned watchdog feeder timer,
+	 * which left the hardware watchdog unpettered and reset the SoC ~20s
+	 * after resume.  Keep the same reset as upstream here, in the cpuhp
+	 * startup callback that actually runs for every CPU online.
+	 */
+	cpu_base->active_bases = 0;
+	cpu_base->hres_active = 0;
+	cpu_base->hang_detected = 0;
+	cpu_base->next_timer = NULL;
+	cpu_base->softirq_next_timer = NULL;
+	cpu_base->expires_next = KTIME_MAX;
+	cpu_base->softirq_expires_next = KTIME_MAX;
 	hrtimer_cpu_base_init_expiry_lock(cpu_base);
 	return 0;
 }
