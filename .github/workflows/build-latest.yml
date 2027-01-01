@@ -54,6 +54,9 @@ jobs:
 
       - name: Prepare config
         run: |
+          # the repo ships a stale .config at the tree root; kbuild refuses an
+          # out-of-tree build when the source tree contains one
+          rm -f .config
           mkdir -p out_stock_lto2
           cp ci/device.config out_stock_lto2/.config
 
