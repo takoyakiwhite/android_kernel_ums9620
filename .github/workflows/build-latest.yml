@@ -40,7 +40,7 @@ jobs:
       - name: Fetch toolchain (clang-r563880c)
         run: |
           curl -sSL -o /tmp/clang.tar.gz \
-            https://codeload.github.com/realahnet/clang-r563880c/tar.gz/refs/heads/master
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-qpr2-release/clang-r563880c.tar.gz"
           mkdir -p "$CLANG_DIR"
           tar xzf /tmp/clang.tar.gz -C "$CLANG_DIR" --strip-components=1
           rm -f /tmp/clang.tar.gz
