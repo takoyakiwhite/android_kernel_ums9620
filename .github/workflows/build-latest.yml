@@ -1,0 +1,114 @@
+name: build-latest-kernel
+
+# Build the latest master kernel (5.4.302-qogirn6promax, UMS9620 / P720S11)
+# with the latest ReSukiSU (BakaSU) KernelSU submodule, using the same
+# recipe as build_stock_lto.sh (stock config + ThinLTO/CFI, KSU manual hook).
+# Inputs are committed under ci/:
+#   ci/device.config   - /proc/config.gz from the device (exact running config)
+#   ci/ramdisk         - ramdisk extracted from the device's boot_a
+#   ci/vendor_dlkm.img - vendor_dlkm partition image from the device
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CLANG_DIR: /tmp/clang-r563880c
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Expand KernelSU history and tags
+        run: |
+          git -C KernelSU fetch --unshallow --tags || git -C KernelSU fetch --tags
+          git -C KernelSU log --oneline -1
+          echo "KSU commit count: $(git -C KernelSU rev-list --count HEAD)"
+          echo "KSU version: $((30000 + $(git -C KernelSU rev-list --count HEAD) + 700))"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex bison bc cpio libssl-dev xz-utils dwarves \
+            libc6-dev-arm64-cross zstd lz4 erofs-utils
+
+      - name: Fetch toolchain (clang-r563880c)
+        run: |
+          curl -sSL -o /tmp/clang.tar.gz \
+            https://codeload.github.com/realahnet/clang-r563880c/tar.gz/refs/heads/master
+          mkdir -p "$CLANG_DIR"
+          tar xzf /tmp/clang.tar.gz -C "$CLANG_DIR" --strip-components=1
+          rm -f /tmp/clang.tar.gz
+          echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain
+        run: |
+          "$CLANG_DIR/bin/clang" --version
+          "$CLANG_DIR/bin/ld.lld" --version
+
+      - name: Prepare config
+        run: |
+          mkdir -p out_stock_lto2
+          cp ci/device.config out_stock_lto2/.config
+
+      - name: Build kernel
+        run: |
+          export PATH="$CLANG_DIR/bin:$PATH"
+          bash build_stock_lto.sh > build.log 2>&1 || { tail -150 build.log; exit 1; }
+          tail -40 build.log
+          ls -la out_stock_lto2/arch/arm64/boot/Image
+
+      - name: Package boot.img
+        run: |
+          git clone --depth 1 -q https://android.googlesource.com/platform/system/tools/mkbootimg /tmp/mkbootimg
+          mkdir -p out_images
+          python3 /tmp/mkbootimg/mkbootimg.py --header_version 4 --os_version 13.0.0 --os_patch_level 2024-04 \
+            --kernel out_stock_lto2/arch/arm64/boot/Image \
+            --ramdisk ci/ramdisk \
+            --output out_images/boot_stock.img
+          truncate -s 67108864 out_images/boot_stock.img
+          ls -la out_images/boot_stock.img
+
+      - name: Package vendor_dlkm.img
+        run: |
+          rm -rf vd_extract && mkdir -p vd_extract
+          fsck.erofs --extract=vd_extract ci/vendor_dlkm.img
+          replaced=0
+          for ko in $(find out_stock_lto2 -name '*.ko'); do
+            name=$(basename "$ko")
+            if [ -f "vd_extract/lib/modules/$name" ]; then
+              cp -f "$ko" "vd_extract/lib/modules/$name"
+              "$CLANG_DIR/bin/llvm-strip" --strip-debug "vd_extract/lib/modules/$name" 2>/dev/null || \
+                strip --strip-debug "vd_extract/lib/modules/$name" 2>/dev/null || true
+              chmod 644 "vd_extract/lib/modules/$name"
+              echo "replaced: $name"
+              replaced=$((replaced+1))
+            fi
+          done
+          echo "replaced modules: $replaced"
+          find vd_extract -type d -exec chmod 755 {} \;
+          find vd_extract -type f -exec chmod 644 {} \;
+          cat > file_contexts <<'EOT'
+          /(vendor_dlkm|vendor/vendor_dlkm|system/vendor/vendor_dlkm)(/.*)?	u:object_r:vendor_file:s0
+          /(vendor_dlkm|vendor/vendor_dlkm|system/vendor/vendor_dlkm)/etc(/.*)?	u:object_r:vendor_configs_file:s0
+          EOT
+          mkfs.erofs -b 4096 -zlz4hc,9 --all-root -T 1712768737 \
+            -U df370144-e703-4f5f-a8db-6ade567482e3 -E ^xattr-name-filter \
+            --mount-point /vendor_dlkm --file-contexts=file_contexts \
+            out_images/vendor_dlkm_stock.img vd_extract
+          ls -la out_images/vendor_dlkm_stock.img
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-latest-boot-vendor_dlkm
+          path: |
+            out_images/boot_stock.img
+            out_images/vendor_dlkm_stock.img
+            out_stock_lto2/arch/arm64/boot/Image
+            build.log
