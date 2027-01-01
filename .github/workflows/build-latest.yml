@@ -42,8 +42,9 @@ jobs:
           curl -sSL -o /tmp/clang.tar.gz \
             "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android16-qpr2-release/clang-r563880c.tar.gz"
           mkdir -p "$CLANG_DIR"
-          tar xzf /tmp/clang.tar.gz -C "$CLANG_DIR" --strip-components=1
+          tar xzf /tmp/clang.tar.gz -C "$CLANG_DIR"
           rm -f /tmp/clang.tar.gz
+          ls "$CLANG_DIR/bin/clang"
           echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
 
       - name: Show toolchain
