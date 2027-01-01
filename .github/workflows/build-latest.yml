@@ -59,6 +59,9 @@ jobs:
           rm -f .config
           mkdir -p out_stock_lto2
           cp ci/device.config out_stock_lto2/.config
+          # the UAPI header self-test cross-compiles against host glibc and
+          # fails on the runner; it does not affect the kernel image
+          scripts/config --file out_stock_lto2/.config -d UAPI_HEADER_TEST
 
       - name: Build kernel
         run: |
