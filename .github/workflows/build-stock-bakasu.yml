@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y flex bison bc libssl-dev xz-utils \
-            libc6-dev-arm64-cross zstd lz4
+            libc6-dev-arm64-cross binutils-aarch64-linux-gnu zstd lz4
 
       - name: Fetch stock toolchain (clang-r416183b / clang 12.0.5)
         run: |
