@@ -1,0 +1,100 @@
+name: build-stock-5.4.254-bakasu
+
+# Stock-ABI-compatible kernel for ZTE Yuanhang 41 (P720S11 / UMS9620) MyOS 13:
+#   - ACK android12-5.4.254 baseline (exact match to stock 5.4.254 kernel;
+#     hrtimers_prepare_cpu() already has the upstream reset and sprd_wdf uses
+#     per_cpu_ptr, so the HyperOS-port hrtimer hotplug bug is not present here)
+#   - exact /proc/config.gz from the running stock MyOS kernel
+#   - stock module-signing public cert embedded so stock vendor_dlkm modules
+#     (CONFIG_MODULE_SIG_FORCE=y, sha512) verify
+#   - exact stock KERNELRELEASE (5.4.254-android12-9-gd0931382de8e)
+#   - latest BakaSU (ReSukiSU main) built in, manual hook, SUSFS off
+#   - toolchain clang 12.0.5 (r416183b) matching stock LTO/CFI ABI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      CLANG_DIR: /tmp/clang-r416183b
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Expand BakaSU history and tags
+        run: |
+          git -C KernelSU fetch --unshallow --tags || git -C KernelSU fetch --tags
+          git -C KernelSU log -1 --format='%H %ci %s'
+          echo "KSU commits: $(git -C KernelSU rev-list --count HEAD)"
+          echo "KSU version: $((30000 + $(git -C KernelSU rev-list --count HEAD) + 700))"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex bison bc libssl-dev xz-utils \
+            libc6-dev-arm64-cross zstd lz4
+
+      - name: Fetch stock toolchain (clang-r416183b / clang 12.0.5)
+        run: |
+          curl -sSL -o /tmp/clang.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android12-release/clang-r416183b.tar.gz"
+          mkdir -p "$CLANG_DIR"
+          tar xzf /tmp/clang.tar.gz -C "$CLANG_DIR"
+          rm -f /tmp/clang.tar.gz
+          "$CLANG_DIR/bin/clang" --version
+          "$CLANG_DIR/bin/ld.lld" --version
+          echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare stock config + BakaSU + stock signing cert
+        run: |
+          mkdir -p out
+          cp ci/stock.config out/.config
+          cp ci/stock_signing_cert.pem certs/stock_signing_cert.pem
+          # exact stock KERNELRELEASE; auto localversion would append our git hash
+          scripts/config --file out/.config -d LOCALVERSION_AUTO
+          scripts/config --file out/.config --set-str LOCALVERSION "-android12-9-gd0931382de8e"
+          # embed stock public cert, do not attempt to sign our own built .ko files
+          scripts/config --file out/.config --set-str MODULE_SIG_KEY "certs/stock_signing_cert.pem"
+          scripts/config --file out/.config -d MODULE_SIG_ALL
+          # host glibc mismatch on UAPI header self-test
+          scripts/config --file out/.config -d UAPI_HEADER_TEST
+          # latest BakaSU (ReSukiSU main), manual hook for non-GKI 5.4, SUSFS off
+          scripts/config --file out/.config -e KSU
+          scripts/config --file out/.config -d KSU_DEBUG
+          scripts/config --file out/.config -d KSU_TRACEPOINT_HOOK
+          scripts/config --file out/.config -e KSU_MANUAL_HOOK
+          scripts/config --file out/.config -d KSU_SUSFS
+          scripts/config --file out/.config -e KSU_MULTI_MANAGER_SUPPORT
+          scripts/config --file out/.config -e KSU_MANUAL_HOOK_AUTO_SETUID_HOOK
+          scripts/config --file out/.config -e KSU_MANUAL_HOOK_AUTO_INITRC_HOOK
+          scripts/config --file out/.config -e KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
+          grep -E 'CONFIG_(LOCALVERSION|MODULE_SIG|MODVERSIONS|KSU|LTO|CFI)' out/.config | head -40
+
+      - name: Build kernel Image
+        run: |
+          export PATH="$CLANG_DIR/bin:$PATH"
+          export AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
+          make O=out ARCH=arm64 CC=clang LD=ld.lld CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -E 'CONFIG_(LOCALVERSION|MODULE_SIG|MODVERSIONS|KSU)' out/.config | head -40
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang LD=ld.lld CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- Image > build.log 2>&1 || { tail -150 build.log; exit 1; }
+          tail -30 build.log
+          ls -lh out/arch/arm64/boot/Image
+          # inspect embedded vermagic / strings
+          strings out/arch/arm64/boot/Image | grep -m 3 '5.4.254-android12' || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-bakasu-Image
+          path: |
+            out/arch/arm64/boot/Image
+            out/.config
+            build.log
