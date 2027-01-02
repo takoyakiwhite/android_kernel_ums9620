@@ -86,8 +86,19 @@ jobs:
           rm -rf vd_extract && mkdir -p vd_extract
           fsck.erofs --extract=vd_extract ci/vendor_dlkm.img
           replaced=0
+          # wcn_bsp.ko / sprdbt_tty.ko: the device's vendor_dlkm ships the newer
+          # realme sprwcn build (vermagic 5.4.254) and the WLAN combo module is
+          # that same build; our tree's sprwcn source is older and replacing
+          # just wcn_bsp breaks the WCN SDIO/loopcheck stack (wifi dead, hif->exit).
+          # Keep the vendor modules for these two.
           for ko in $(find out_stock_lto2 -name '*.ko'); do
             name=$(basename "$ko")
+            case "$name" in
+              wcn_bsp.ko|sprdbt_tty.ko)
+                echo "keep vendor module: $name"
+                continue
+                ;;
+            esac
             if [ -f "vd_extract/lib/modules/$name" ]; then
               cp -f "$ko" "vd_extract/lib/modules/$name"
               "$CLANG_DIR/bin/llvm-strip" --strip-debug "vd_extract/lib/modules/$name" 2>/dev/null || \
