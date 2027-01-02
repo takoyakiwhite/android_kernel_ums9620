@@ -17,7 +17,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     env:
       CLANG_DIR: /tmp/clang-r416183b
     steps:
@@ -66,6 +66,10 @@ jobs:
           scripts/config --file out/.config -d MODULE_SIG_ALL
           # host glibc mismatch on UAPI header self-test
           scripts/config --file out/.config -d UAPI_HEADER_TEST
+          # LTO/CFI do not affect module vermagic/CRC/signature ABI; disable to
+          # keep clang-12 build well inside runner time limits
+          scripts/config --file out/.config -d LTO -d LTO_CLANG -e LTO_NONE
+          scripts/config --file out/.config -d CFI_CLANG -d CFI_CLANG_SHADOW
           # latest BakaSU (ReSukiSU main), manual hook for non-GKI 5.4, SUSFS off
           scripts/config --file out/.config -e KSU
           scripts/config --file out/.config -d KSU_DEBUG
