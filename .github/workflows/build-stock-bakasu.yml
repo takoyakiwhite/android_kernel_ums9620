@@ -53,6 +53,8 @@ jobs:
 
       - name: Prepare stock config + BakaSU + stock signing cert
         run: |
+          # repo ships a stale root .config; kbuild refuses out-of-tree builds with it
+          rm -f .config
           mkdir -p out
           cp ci/stock.config out/.config
           cp ci/stock_signing_cert.pem certs/stock_signing_cert.pem
