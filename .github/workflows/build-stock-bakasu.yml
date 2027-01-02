@@ -2,14 +2,15 @@ name: build-stock-5.4.254-bakasu
 
 # Stock-ABI-compatible kernel for ZTE Yuanhang 41 (P720S11 / UMS9620) MyOS 13:
 #   - ACK android12-5.4.254 baseline (exact match to stock 5.4.254 kernel;
-#     hrtimers_prepare_cpu() already has the upstream reset and sprd_wdf uses
-#     per_cpu_ptr, so the HyperOS-port hrtimer hotplug bug is not present here)
+#     hrtimers_prepare_cpu() already has the upstream reset, and 480f901ac is
+#     cherry-picked so sprd_wdf arms per-CPU hrtimers with per_cpu_ptr(cpu)
+#     across CPU hotplug / deep-suspend resume)
 #   - exact /proc/config.gz from the running stock MyOS kernel
 #   - stock module-signing public cert embedded so stock vendor_dlkm modules
 #     (CONFIG_MODULE_SIG_FORCE=y, sha512) verify
 #   - exact stock KERNELRELEASE (5.4.254-android12-9-gd0931382de8e)
 #   - latest BakaSU (ReSukiSU main) built in, manual hook, SUSFS off
-#   - toolchain clang 12.0.5 (r416183b) matching stock LTO/CFI ABI
+#   - toolchain clang 12.0.5 (r416183b), non-LTO for fast reproducible builds
 
 on:
   workflow_dispatch:
