@@ -65,6 +65,10 @@ jobs:
           # embed stock public cert, do not attempt to sign our own built .ko files
           scripts/config --file out/.config --set-str MODULE_SIG_KEY "certs/stock_signing_cert.pem"
           scripts/config --file out/.config -d MODULE_SIG_ALL
+          # /proc/config.gz says =y but stock actually ships snd-soc-aw883xx.ko
+          # in vendor_dlkm (zlog_* symbols live in zlog_common_dlkm.ko); keeping
+          # =y makes built-in aw883xx fail to link against module-only zlog_*.
+          scripts/config --file out/.config -m ZTE_AW883XX_SMART_PA
           # host glibc mismatch on UAPI header self-test
           scripts/config --file out/.config -d UAPI_HEADER_TEST
           # LTO/CFI do not affect module vermagic/CRC/signature ABI; disable to
