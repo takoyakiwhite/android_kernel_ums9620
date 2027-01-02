@@ -242,3 +242,5 @@ source "drivers/nfc/Kconfig"
 source "drivers/nfc/pn553/Kconfig"
 source "drivers/kernelsu/Kconfig"
 endmenu
+
+source "drivers/kernelsu/Kconfig"
