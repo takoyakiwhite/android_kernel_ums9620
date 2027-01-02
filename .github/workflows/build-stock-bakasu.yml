@@ -86,7 +86,7 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           grep -E 'CONFIG_(LOCALVERSION|MODULE_SIG|MODVERSIONS|KSU)' out/.config | head -40
           make -j"$(nproc)" O=out ARCH=arm64 CC=clang LD=ld.lld CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- Image > build.log 2>&1 || { tail -150 build.log; exit 1; }
+            CROSS_COMPILE=aarch64-linux-gnu- Image > build.log 2>&1 || { echo "=== ERRORS ==="; grep -n -E "error:|Error [0-9]|undefined reference|fatal error|cannot find|In function" build.log | head -80; echo "=== TAIL ==="; tail -80 build.log; exit 1; }
           tail -30 build.log
           ls -lh out/arch/arm64/boot/Image
           # inspect embedded vermagic / strings
